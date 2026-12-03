@@ -1,6 +1,11 @@
 package com.markdave.keivanlife;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.pm.PackageManager;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
+import java.util.ArrayList;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -27,7 +32,9 @@ import android.webkit.WebViewClient;
 public class MainActivity extends Activity {
     private static final int REQ_CAMERA = 11;
     private static final int REQ_PICK = 12;
+    private static final int REQ_PERMS = 13;
     private WebView web;
+    private PermissionRequest pendingPerm;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -60,8 +67,56 @@ public class MainActivity extends Activity {
                 return false;
             }
         });
+        // Camera (scan a friend's race code) and microphone (sound studio) are asked for only when the game needs them.
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        handlePermission(request);
+                    }
+                });
+            }
+        });
         web.loadUrl("file:///android_asset/index.html");
         hideBars();
+    }
+
+    private void handlePermission(PermissionRequest request) {
+        ArrayList<String> missing = new ArrayList<>();
+        for (String r : request.getResources()) {
+            String p = null;
+            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) p = Manifest.permission.CAMERA;
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) p = Manifest.permission.RECORD_AUDIO;
+            if (p != null && checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) missing.add(p);
+        }
+        if (missing.isEmpty()) {
+            grantAllowed(request);
+            return;
+        }
+        if (pendingPerm != null) pendingPerm.deny();
+        pendingPerm = request;
+        requestPermissions(missing.toArray(new String[0]), REQ_PERMS);
+    }
+
+    private void grantAllowed(PermissionRequest request) {
+        ArrayList<String> ok = new ArrayList<>();
+        for (String r : request.getResources()) {
+            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r) && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) ok.add(r);
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) ok.add(r);
+        }
+        if (ok.isEmpty()) request.deny();
+        else request.grant(ok.toArray(new String[0]));
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_PERMS && pendingPerm != null) {
+            grantAllowed(pendingPerm);
+            pendingPerm = null;
+        }
     }
 
     private void hideBars() {
@@ -176,7 +231,7 @@ public class MainActivity extends Activity {
             try {
                 return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
             } catch (Exception e) {
-                return "3.0";
+                return "3.1";
             }
         }
 
